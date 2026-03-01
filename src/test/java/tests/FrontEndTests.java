@@ -1,18 +1,17 @@
 package tests;
+
+import dto.StudentFormData;
 import io.qameta.allure.*;
 import io.qameta.allure.junit5.AllureJunit5;
-import net.bytebuddy.asm.Advice;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.openqa.selenium.*;
+import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
-import org.openqa.selenium.interactions.Actions;
-import org.openqa.selenium.support.ui.ExpectedConditions;
-import org.openqa.selenium.support.ui.WebDriverWait;
 import io.github.bonigarcia.wdm.WebDriverManager;
+import pages.PracticeFormPage;
+import pages.ResultsModal;
 
 import java.time.Duration;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,11 +19,10 @@ import static org.junit.jupiter.api.Assertions.*;
 @Feature("Форма регистрации")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @ExtendWith(AllureJunit5.class)
-
 public class FrontEndTests {
+
     private WebDriver driver;
-    private WebDriverWait wait;
-//    private Actions actions;
+    private PracticeFormPage practiceFormPage;
 
     @BeforeEach
     @Description("Настройка драйвера и переход на страницу")
@@ -33,129 +31,81 @@ public class FrontEndTests {
         driver = new ChromeDriver();
         driver.manage().window().maximize();
         driver.manage().timeouts().implicitlyWait(Duration.ofSeconds(10));
-        wait = new WebDriverWait(driver, Duration.ofSeconds(10));
-//        actions = new Actions(driver);
         driver.get("https://demoqa.com/automation-practice-form");
-    }
+        practiceFormPage = new PracticeFormPage(driver);
 
-    @Attachment(value = "{0}", type = "text/plain")
-    public String saveTextLog(String message) {
-        return message;
-    }
-
-    @Step("{0}")
-    public void logStep(String step) {
+        if (practiceFormPage.isModalPresent()) {
+            driver.navigate().refresh();
+            practiceFormPage = new PracticeFormPage(driver);
+        }
     }
 
     @Test
     @Order(1)
     @Story("Заполнение формы")
-    @Description("Проверка заполнения всех полей формы. Позитивные тесты.")
+    @Description("Проверка заполнения всех полей формы.")
     public void testFormFill() {
+        // Создаём объект DTO с тестовыми данными
+        StudentFormData student = new StudentFormData();
+        student.setFirstName("Иван");
+        student.setLastName("Иванов");
+        student.setEmail("ivan@test.com");
+        student.setGender("Male");
+        student.setMobile("1234567890");
+        student.setBirthMonth("January");
+        student.setBirthYear("1990");
+        student.setBirthDay("15");
+        student.setSubject("Maths");
+        student.setHobby("Sports");
+        student.setPicturePath(System.getProperty("user.dir") + "/testpicture.png");
+        student.setCurrentAddress("123 Test Street, Test City");
+        student.setState("Uttar Pradesh");
+        student.setCity("Agra");
 
-        // имя и фамилия
+        // Заполняем форму данными из DTO
+        practiceFormPage.fillFirstName(student.getFirstName());
+        practiceFormPage.fillLastName(student.getLastName());
+        practiceFormPage.fillEmail(student.getEmail());
+        practiceFormPage.selectMaleGender();
+        practiceFormPage.fillMobile(student.getMobile());
+        practiceFormPage.setDateOfBirth(student.getBirthMonth(), student.getBirthYear(), student.getBirthDay());
+        practiceFormPage.addSubject(student.getSubject());
+        practiceFormPage.selectHobbySports();
+        practiceFormPage.uploadPicture(student.getPicturePath());
+        practiceFormPage.fillCurrentAddress(student.getCurrentAddress());
+        practiceFormPage.selectState();
+        practiceFormPage.selectCity();
+        practiceFormPage.submit();
 
-        driver.findElement(By.id("firstName")).sendKeys("Иван");
-        driver.findElement(By.id("lastName")).sendKeys("Иванов");
+        ResultsModal modal = practiceFormPage.getResultsModal();
+        assertTrue(modal.isDisplayed(), "Модальное окно не появилось");
 
-        // email
-
-        Allure.addAttachment("Заполнение имени", "Иван");
-        driver.findElement(By.id("userEmail")).sendKeys("ivan@test.com");
-
-        // пол
-
-        driver.findElement(By.xpath("//label[text()='Male']")).click();
-
-        // телефон
-
-        driver.findElement(By.id("userNumber")).sendKeys("1234567890");
-
-        // Выбор даты рождения (просто клик для открытия)
-
-        driver.findElement(By.id("dateOfBirthInput")).click();
-
-        // месяц
-
-        driver.findElement(By.className("react-datepicker__month-select")).sendKeys("January");
-
-        // год
-
-        driver.findElement(By.className("react-datepicker__year-select")).sendKeys("1990");
-
-        // день
-
-        driver.findElement(By.className("react-datepicker__day--015")).click();
-
-        // предмет
-
-        driver.findElement(By.id("subjectsInput")).sendKeys("Maths");
-        driver.findElement(By.id("subjectsInput")).sendKeys(Keys.ENTER);
-
-        // хобби
-        wait.until(
-                ExpectedConditions.elementToBeClickable(By.xpath("//label[text()='Sports']")));
-        driver.findElement(By.xpath("//label[text()='Sports']")).click();
-
-        // Загрузка картинки
-        driver.findElement(By.xpath("//input[@id='uploadPicture']"))
-                .sendKeys(System.getProperty("user.dir") + "/testpicture.png");
-
-        // адрес
-
-        driver.findElement(By.id("currentAddress")).sendKeys("123 Test Street, Test City");
-
-        // штат
-
-        driver.findElement(By.id("state")).click();
-        driver.findElement(By.xpath("//div[text()='Uttar Pradesh']")).click();
-
-        // город
-
-        driver.findElement(By.id("city")).click();
-        driver.findElement(By.xpath("//div[text()='Agra']")).click();
-
-        // Нажатие кнопки
-
-        driver.findElement(By.id("submit")).click();
-
-        wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("example-modal-sizes-title-lg")));
-
-        assertTrue(driver.findElement(By.id("example-modal-sizes-title-lg")).isDisplayed());
     }
-
-
 
     @Test
     @Order(2)
     @Story("Popup результатов")
     @Description("Проверка отображения popup с результатами")
     public void testResultsPopup() {
+        StudentFormData student = new StudentFormData();
+        student.setFirstName("Иван");
+        student.setLastName("Иванов");
+        student.setGender("Male");
+        student.setMobile("1234567890");
 
-        // Заполняем обязательные поля
+        practiceFormPage.fillFirstName(student.getFirstName());
+        practiceFormPage.fillLastName(student.getLastName());
+        practiceFormPage.selectMaleGender();
+        practiceFormPage.fillMobile(student.getMobile());
+        practiceFormPage.submit();
 
-        driver.findElement(By.id("firstName")).sendKeys("Иван");
-        driver.findElement(By.id("lastName")).sendKeys("Иванов");
-        driver.findElement(By.xpath("//label[text()='Male']")).click();
-        driver.findElement(By.id("userNumber")).sendKeys("1234567890");
-        driver.findElement(By.id("submit")).click();
-
-        // Проверяем popup
-
-        wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("example-modal-sizes-title-lg")));
-
-        WebElement popupTitle = driver.findElement(By.id("example-modal-sizes-title-lg"));
-        assertTrue(popupTitle.getText().contains("Thanks for submitting the form"));
-
-        // Проверяем таблицу с результатами
-
-        WebElement resultsTable = driver.findElement(By.xpath("//div[@class='table-responsive']//table"));
-        assertTrue(resultsTable.isDisplayed());
-
-        // Проверяем наличие данных в таблице
-
-        List<WebElement> rows = resultsTable.findElements(By.tagName("tr"));
-        assertTrue(rows.size() > 0);
+        ResultsModal modal = practiceFormPage.getResultsModal();
+        assertAll("Проверка модального окна с результатами",
+                () -> assertTrue(modal.isDisplayed(), "Модальное окно не появилось"),
+                () -> assertTrue(modal.getTitleText().contains("Thanks for submitting the form"),
+                        "Заголовок модального окна не содержит ожидаемый текст"),
+                () -> assertTrue(modal.getRowCount() > 0, "Таблица результатов пуста")
+        );
     }
 
     @Test
@@ -163,20 +113,9 @@ public class FrontEndTests {
     @Story("Валидация полей")
     @Description("Проверка валидации обязательных полей")
     public void testFieldValidation() {
-        System.out.println("=== Тест 1: Проверка пустой формы ===");
-
-        // Попытка отправить пустую форму
-        driver.findElement(By.id("submit")).click();
-        System.out.println("Нажата кнопка Submit");
-
-        // Проверяем, что popup не появился (проверяем по submit)
-        try {
-            wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("example-modal-sizes-title-lg")));
-            System.out.println("ОШИБКА: Popup появился при пустой форме!");
-            fail("Popup появился при пустой форме"); // не уверен, что нужно использовать fail
-        } catch (TimeoutException e) {
-            System.out.println("Popup не появился (корректное поведение)");
-        }
+        practiceFormPage.submit();
+        assertFalse(practiceFormPage.isModalPresent(),
+                "Модальное окно появилось при пустой форме");
     }
 
     @Test
@@ -184,29 +123,20 @@ public class FrontEndTests {
     @Story("Валидация полей. Проверка ФИО.")
     @Description("Проверка ФИО с цифрами вместо букв")
     public void testNameWithNumbers() {
-        System.out.println("=== Тест 2: ФИО с цифрами ===");
+        StudentFormData student = new StudentFormData();
+        student.setFirstName("12345");
+        student.setLastName("67890");
+        student.setGender("Male");
+        student.setMobile("1234567890");
 
-        // Заполняем цифрами вместо букв
-        driver.findElement(By.id("firstName")).sendKeys("12345");
-        driver.findElement(By.id("lastName")).sendKeys("67890");
+        practiceFormPage.fillFirstName(student.getFirstName());
+        practiceFormPage.fillLastName(student.getLastName());
+        practiceFormPage.selectMaleGender();
+        practiceFormPage.fillMobile(student.getMobile());
+        practiceFormPage.submit();
 
-        // Обязательные поля
-        driver.findElement(By.xpath("//label[text()='Male']")).click();
-        driver.findElement(By.id("userNumber")).sendKeys("1234567890");
-
-        driver.findElement(By.id("submit")).click();
-        System.out.println("Заполнены цифры в ФИО и отправлена форма");
-
-        // Проверяем popup
-
-        try {
-            wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("example-modal-sizes-title-lg")));
-            System.out.println("Popup появился - форма приняла цифры в ФИО");
-            fail("Имя и фамилия должны состоять из букв, а не цифр.");
-        } catch (TimeoutException e) {
-            System.out.println("Popup не появился - возможно форма не принимает цифры в ФИО");
-        }
-
+        assertFalse(practiceFormPage.isModalPresent(),
+                "Модальное окно появилось, хотя ФИО содержат цифры");
     }
 
     @Test
@@ -214,78 +144,58 @@ public class FrontEndTests {
     @Story("Валидация полей. Проверка email.")
     @Description("Проверка email с неверным форматом")
     public void testInvalidEmail() {
-        System.out.println("=== Тест 3: Неверный формат email ===");
-
-        // Заполняем обязательные поля
-        driver.findElement(By.id("firstName")).sendKeys("Иван");
-        driver.findElement(By.id("lastName")).sendKeys("Иванов");
-        driver.findElement(By.xpath("//label[text()='Male']")).click();
-        driver.findElement(By.id("userNumber")).sendKeys("1234567890");
-
-        // Неверные email
         String[] invalidEmails = {
-                "testwithoutat.com",      // без @
-                "test@nodotcom",          // без точки
-                "test@.com",              // без домена перед точкой
-                "@test.com",              // без имени пользователя
-                "test@test.c",            // слишком короткий домен
-                "test@@test.com",         // двойной @
-                "test test@test.com",     // пробел в email
-                "тест@test.com"         // кириллица
-
+                "testwithoutat.com",
+                "test@nodotcom",
+                "test@.com",
+                "@test.com",
+                "test@test.c",
+                "test@@test.com",
+                "test test@test.com",
+                "тест@test.com"
         };
 
         for (String email : invalidEmails) {
-            driver.findElement(By.id("userEmail")).clear();
-            driver.findElement(By.id("userEmail")).sendKeys(email);
-            driver.findElement(By.id("submit")).click();
+            StudentFormData student = new StudentFormData();
+            student.setFirstName("Иван");
+            student.setLastName("Иванов");
+            student.setGender("Male");
+            student.setMobile("1234567890");
+            student.setEmail(email);
 
+            practiceFormPage.fillFirstName(student.getFirstName());
+            practiceFormPage.fillLastName(student.getLastName());
+            practiceFormPage.selectMaleGender();
+            practiceFormPage.fillMobile(student.getMobile());
+            practiceFormPage.fillEmail(student.getEmail());
+            practiceFormPage.submit();
 
-            System.out.print("Email: " + email + " - ");
-
-            // Проверяем, появился ли popup
-            try {
-                wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("example-modal-sizes-title-lg")));
-                System.out.println("Popup появился");
-                fail("Email должен соответствовать формату.");
-
-            } catch (TimeoutException e) {
-                System.out.println("Popup не появился (корректно)");
-            }
+            assertFalse(practiceFormPage.isModalPresent(),
+                    "Модальное окно появилось для невалидного email: " + email);
         }
     }
 
     @Test
     @Order(6)
     @Story("Валидация полей. Загрузка текстового файла.")
-    @Description("Загрузка текстового файла")
-    public void testInvalidffile() {
-        System.out.println("=== Тест 4: Неверный формат файла для загрузки ===");
+    @Description("Загрузка текстового файла вместо картинки")
+    public void testInvalidFileUpload() {
+        StudentFormData student = new StudentFormData();
+        student.setFirstName("Иван");
+        student.setLastName("Иванов");
+        student.setGender("Male");
+        student.setMobile("1234567890");
+        student.setPicturePath(System.getProperty("user.dir") + "/testfile.txt");
 
-        //Заполняем обязательные поля
+        practiceFormPage.fillFirstName(student.getFirstName());
+        practiceFormPage.fillLastName(student.getLastName());
+        practiceFormPage.selectMaleGender();
+        practiceFormPage.fillMobile(student.getMobile());
+        practiceFormPage.uploadPicture(student.getPicturePath());
+        practiceFormPage.submit();
 
-        driver.findElement(By.id("firstName")).sendKeys("Иван");
-        driver.findElement(By.id("lastName")).sendKeys("Иванов");
-        driver.findElement(By.xpath("//label[text()='Male']")).click();
-        driver.findElement(By.id("userNumber")).sendKeys("1234567890");
-        driver.findElement(By.id("submit")).click();
-
-
-        // Загрузка текстового файла
-        driver.findElement(By.xpath("//input[@id='uploadPicture']"))
-                .sendKeys(System.getProperty("user.dir") + "/testfile.txt");
-        System.out.println("Загрузили текстовый файл");
-
-        // Проверяем popup
-
-        try {
-            wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("example-modal-sizes-title-lg")));
-            System.out.println("Popup появился - получилось загрузить текстовый файл.");
-            fail("Можно загружать только картинки.");
-        } catch (TimeoutException e) {
-            System.out.println("Popup не появился - не получилось загрузить текстовый файл.");
-        }
-
+        assertFalse(practiceFormPage.isModalPresent(),
+                "Модальное окно появилось после загрузки текстового файла");
     }
 
     @AfterEach

@@ -1,199 +1,154 @@
 package tests;
 
+import dto_back.*;
 import io.qameta.allure.*;
 import io.qameta.allure.junit5.AllureJunit5;
-import org.json.JSONObject;
-import org.json.JSONArray;
+import io.qameta.allure.restassured.AllureRestAssured;
+import io.restassured.http.ContentType;
+import io.restassured.specification.RequestSpecification;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.MethodOrderer.OrderAnnotation;
-import org.junit.jupiter.api.TestMethodOrder;
-import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-import java.io.*;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
-
+import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Epic("BackEnd тесты")
 @Feature("API тестирование")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@TestMethodOrder(OrderAnnotation.class)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @ExtendWith(AllureJunit5.class)
-
 public class BackEndTests {
+
+    private RequestSpecification spec;
     private String token;
     private int bookingId;
 
-    @Attachment(value = "Response Body", type = "text/plain")
-    public String saveResponseBody(String response) {
-        return response;
-    }
-
-    private String sendRequest(String method, String endpoint, String body, String authToken) throws IOException {
-        URL url = new URL("https://restful-booker.herokuapp.com" + endpoint);
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setRequestMethod(method);
-        connection.setRequestProperty("Content-Type", "application/json");
-        connection.setRequestProperty("Accept", "application/json");
-
-        if (authToken != null && !authToken.isEmpty()) {
-            connection.setRequestProperty("Cookie", "token=" + authToken);
-        }
-
-        if (body != null && !body.isEmpty() && !method.equals("GET")) {
-            connection.setDoOutput(true);
-            try (OutputStream os = connection.getOutputStream()) {
-                byte[] input = body.getBytes(StandardCharsets.UTF_8);
-                os.write(input, 0, input.length);
-            }
-        }
-
-        int responseCode = connection.getResponseCode();
-        StringBuilder response = new StringBuilder();
-
-        try (BufferedReader br = new BufferedReader(
-                new InputStreamReader(responseCode < 400 ? connection.getInputStream() : connection.getErrorStream(), StandardCharsets.UTF_8))) {
-            String responseLine;
-            while ((responseLine = br.readLine()) != null) {
-                response.append(responseLine.trim());
-            }
-        }
-
-        connection.disconnect();
-
-        if (responseCode >= 200 && responseCode < 300) {
-            return response.toString();
-        } else {
-            throw new IOException("HTTP " + responseCode + ": " + response.toString());
-        }
-    }
-
     @BeforeAll
-    @Description("Настройка и получение токена")
-    public void setUp() throws IOException {
-        // Получение токена аутентификации
-        String authBody = "{\"username\":\"admin\",\"password\":\"password123\"}";
-        String response = sendRequest("POST", "/auth", authBody, null);
+    public void setUp() {
+        spec = given()
+                .baseUri("https://restful-booker.herokuapp.com")
+                .header("Accept", "application/json")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
+                .contentType(ContentType.JSON)
+                .filter(new AllureRestAssured())
+                .log().all();
 
-        JSONObject jsonResponse = new JSONObject(response);
-        token = jsonResponse.getString("token");
-        assertNotNull(token, "Токен не должен быть null");
+        AuthRequest authRequest = new AuthRequest("admin", "password123");
+
+        AuthResponse authResponse = given(spec)
+                .body(authRequest)
+                .when().post("/auth")
+                .then()
+                .statusCode(200)
+                .extract().as(AuthResponse.class);
+
+        token = authResponse.getToken();
+
+        assertAll("Проверка токена",
+                () -> assertNotNull(token, "Токен не должен быть null"),
+                () -> assertFalse(token.isEmpty(), "Токен не должен быть пустым")
+        );
     }
 
     @Test
     @Order(1)
     @Story("Создание бронирования")
     @Description("Тест метода CreateBooking")
-    public void testCreateBooking() throws IOException {
-        String bookingBody = "{"
-                + "\"firstname\":\"Ivan\","
-                + "\"lastname\":\"Ivanov\","
-                + "\"totalprice\":123,"
-                + "\"depositpaid\":true,"
-                + "\"bookingdates\":{"
-                + "\"checkin\":\"2026-01-01\","
-                + "\"checkout\":\"2026-01-05\""
-                + "},"
-                + "\"additionalneeds\":\"Breakfast\""
-                + "}";
+    public void testCreateBooking() {
+        BookingDates bookingDates = new BookingDates("2026-01-01", "2026-01-05");
+        Booking booking = new Booking("Ivan", "Ivanov", 123, true, bookingDates, "Breakfast");
 
-        String response = sendRequest("POST", "/booking", bookingBody, null);
-        saveResponseBody(response);
-        JSONObject jsonResponse = new JSONObject(response);
+        BookingResponse bookingResponse = given(spec)
+                .body(booking)
+                .when().post("/booking")
+                .then()
+                .statusCode(200)
+                .extract().as(BookingResponse.class);
 
-        bookingId = jsonResponse.getInt("bookingid");
-        JSONObject booking = jsonResponse.getJSONObject("booking");
+        bookingId = bookingResponse.getBookingid();
+        Booking createdBooking = bookingResponse.getBooking();
 
-        assertTrue(bookingId > 0, "Booking ID должен быть больше 0");
-        assertEquals("Ivan", booking.getString("firstname"), "Имя должно быть Ivan");
-        assertEquals("Ivanov", booking.getString("lastname"), "Фамилия должна быть Ivanov");
-        assertEquals(123, booking.getInt("totalprice"), "Цена должна быть 123");
-        assertTrue(booking.getBoolean("depositpaid"), "Депозит должен быть оплачен");
-        assertEquals("2026-01-01", booking.getJSONObject("bookingdates").getString("checkin"), "Дата заезда не совпадает");
-        assertEquals("2026-01-05", booking.getJSONObject("bookingdates").getString("checkout"), "Дата выезда не совпадает");
-        assertEquals("Breakfast", booking.getString("additionalneeds"), "Дополнительные потребности не совпадают");
+        assertAll("Проверка созданного бронирования",
+                () -> assertTrue(bookingId > 0, "Booking ID должен быть больше 0"),
+                () -> assertEquals("Ivan", createdBooking.getFirstname(), "Имя должно быть Ivan"),
+                () -> assertEquals("Ivanov", createdBooking.getLastname(), "Фамилия должна быть Ivanov"),
+                () -> assertEquals(123, createdBooking.getTotalprice(), "Цена должна быть 123"),
+                () -> assertTrue(createdBooking.isDepositpaid(), "Депозит должен быть оплачен"),
+                () -> assertEquals("2026-01-01", createdBooking.getBookingdates().getCheckin(), "Дата заезда не совпадает"),
+                () -> assertEquals("2026-01-05", createdBooking.getBookingdates().getCheckout(), "Дата выезда не совпадает"),
+                () -> assertEquals("Breakfast", createdBooking.getAdditionalneeds(), "Дополнительные пожелания не совпадают")
+        );
     }
 
     @Test
     @Order(2)
     @Story("Получение бронирований")
     @Description("Тест метода GetBookings")
-    public void testGetBookings() throws IOException {
-        // Проверяем, что bookingId был установлен
-        assertTrue(bookingId > 0, "Booking ID должен быть установлен перед выполнением этого теста");
+    public void testGetBookings() {
+        BookingSummary[] bookings = given(spec)
+                .when().get("/booking")
+                .then()
+                .statusCode(200)
+                .extract().as(BookingSummary[].class);
 
-        // Тестирование получения всех бронирований
-        String response = sendRequest("GET", "/booking", null, null);
-        saveResponseBody(response);
-        JSONArray bookings = new JSONArray(response);
+        assertAll("Проверка списка бронирований",
+                () -> assertTrue(bookings.length > 0, "Список бронирований не должен быть пустым"),
+                () -> assertTrue(bookings[0].getBookingid() > 0, "Первый bookingid должен быть больше 0")
+        );
 
-        assertNotNull(bookings.getJSONObject(0).getInt("bookingid"), "Booking ID не должен быть null");
+        Booking booking = given(spec)
+                .when().get("/booking/" + bookingId)
+                .then()
+                .statusCode(200)
+                .extract().as(Booking.class);
 
-        // Тестирование получения конкретного бронирования (возможно, стоит выделить в отдельный тестовый метод)
-
-        response = sendRequest("GET", "/booking/" + bookingId, null, null);
-        saveResponseBody(response);
-        JSONObject booking = new JSONObject(response);
-
-        assertEquals("Ivan", booking.getString("firstname"), "Имя должно быть Ivan");
-        assertEquals("Ivanov", booking.getString("lastname"), "Фамилия должна быть Ivanov");
+        assertAll("Проверка полученного бронирования",
+                () -> assertEquals("Ivan", booking.getFirstname(), "Имя должно быть Ivan"),
+                () -> assertEquals("Ivanov", booking.getLastname(), "Фамилия должна быть Ivanov")
+        );
     }
 
     @Test
     @Order(3)
     @Story("Обновление бронирования")
     @Description("Тест метода UpdateBooking")
-    public void testUpdateBooking() throws IOException {
-        // Проверяем, что bookingId был установлен
-        assertTrue(bookingId > 0, "Booking ID должен быть установлен перед выполнением этого теста");
+    public void testUpdateBooking() {
+        BookingDates updatedDates = new BookingDates("2025-02-01", "2025-02-10");
+        Booking updatedBooking = new Booking("Anton", "Antonov", 321, false, updatedDates, "Lunch");
 
-        String updateBody = "{"
-                + "\"firstname\":\"Anton\","
-                + "\"lastname\":\"Antonov\","
-                + "\"totalprice\":321,"
-                + "\"depositpaid\":false,"
-                + "\"bookingdates\":{"
-                + "\"checkin\":\"2025-02-01\","
-                + "\"checkout\":\"2025-02-10\""
-                + "},"
-                + "\"additionalneeds\":\"Lunch\""
-                + "}";
+        Booking responseBooking = given(spec)
+                .cookie("token", token)
+                .body(updatedBooking)
+                .when().put("/booking/" + bookingId)
+                .then()
+                .statusCode(200)
+                .extract().as(Booking.class);
 
-        String response = sendRequest("PUT", "/booking/" + bookingId, updateBody, token);
-        saveResponseBody(response);
-        JSONObject booking = new JSONObject(response);
-
-        //проверяем ответ, возможно, стоит проверить через get
-
-        assertEquals("Anton", booking.getString("firstname"), "Имя должно быть Anton");
-        assertEquals("Antonov", booking.getString("lastname"), "Фамилия должна быть Antonov");
-        assertEquals(321, booking.getInt("totalprice"), "Цена должна быть 321");
-        assertFalse(booking.getBoolean("depositpaid"), "Депозит не должен быть оплачен");
-        assertEquals("2025-02-01", booking.getJSONObject("bookingdates").getString("checkin"), "Дата заезда не совпадает");
-        assertEquals("2025-02-10", booking.getJSONObject("bookingdates").getString("checkout"), "Дата выезда не совпадает");
-        assertEquals("Lunch", booking.getString("additionalneeds"), "Дополнительные потребности не совпадают");
+        assertAll("Проверка обновлённого бронирования",
+                () -> assertEquals("Anton", responseBooking.getFirstname(), "Имя должно быть Anton"),
+                () -> assertEquals("Antonov", responseBooking.getLastname(), "Фамилия должна быть Antonov"),
+                () -> assertEquals(321, responseBooking.getTotalprice(), "Цена должна быть 321"),
+                () -> assertFalse(responseBooking.isDepositpaid(), "Депозит не должен быть оплачен"),
+                () -> assertEquals("2025-02-01", responseBooking.getBookingdates().getCheckin(), "Дата заезда не совпадает"),
+                () -> assertEquals("2025-02-10", responseBooking.getBookingdates().getCheckout(), "Дата выезда не совпадает"),
+                () -> assertEquals("Lunch", responseBooking.getAdditionalneeds(), "Дополнительные пожелания не совпадают")
+        );
     }
 
     @Test
     @Order(4)
     @Story("Удаление бронирования")
     @Description("Тест метода DeleteBooking")
-    public void testDeleteBooking() throws IOException {
-        // Проверяем, что bookingId был установлен
-    //    assertTrue(bookingId > 0, "Booking ID должен быть установлен перед выполнением этого теста");
+    public void testDeleteBooking() {
+        given(spec)
+                .auth().preemptive().basic("admin", "password123")
+                .when().delete("/booking/" + bookingId)
+                .then()
+                .statusCode(201);
 
-        String response = sendRequest("DELETE", "/booking/" + bookingId, null, token);
-        saveResponseBody(response);
-        assertTrue(response.contains("Created"), "Должен вернуть 201 Created");
-
-        // Проверяем, что бронирование действительно удалено (возможно, стоит проверять id + фио)
-        IOException exception = assertThrows(IOException.class, () -> {
-            sendRequest("GET", "/booking/" + bookingId, null, null);
-        }, "Бронирование должно быть удалено, но оно найдено");
-
-        assertTrue(exception.getMessage().contains("404"), "Должен вернуть 404 Not Found");
+        given(spec)
+                .when().get("/booking/" + bookingId)
+                .then()
+                .statusCode(404);
     }
 }
